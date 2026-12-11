@@ -1,5 +1,7 @@
 # Visual Representation Learning & One-Class Robustness Lab
 
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/guohere/visual_representation_learning/blob/master/colab_runner.ipynb)
+
 A clean, modular, scientifically controlled PyTorch + `timm` + `scikit-learn` lab comparing **three fundamentally different vision backbones** on identical splits:
 
 | Key | Model (`timm`) | Paradigm | Why It Matters for VLAs |
