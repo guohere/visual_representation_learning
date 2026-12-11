@@ -146,19 +146,47 @@ def plot_embedding_drift_2d(
             arrowprops=dict(arrowstyle="->", color="#475569", alpha=0.35, lw=0.8),
         )
 
-    handles, leg_labels = axes[0].get_legend_handles_labels()
-    fig.legend(
-        handles,
-        leg_labels,
-        loc="lower center",
-        ncol=min(5, len(leg_labels)),
-        frameon=True,
-        fontsize=8.5,
-        bbox_to_anchor=(0.5, -0.02),
-    )
-    plt.tight_layout(rect=(0, 0.08, 1, 1))
+    if len(unique_labels) <= 15:
+        handles, leg_labels = axes[0].get_legend_handles_labels()
+        fig.legend(
+            handles,
+            leg_labels,
+            loc="lower center",
+            ncol=min(5, len(leg_labels)),
+            frameon=True,
+            fontsize=8.5,
+            bbox_to_anchor=(0.5, -0.02),
+        )
+        plt.tight_layout(rect=(0, 0.08, 1, 1))
+    else:
+        plt.tight_layout()
     out_path.parent.mkdir(parents=True, exist_ok=True)
     plt.savefig(out_path, dpi=160, bbox_inches="tight")
+    plt.close()
+
+
+def plot_mvtec_categories(df: pd.DataFrame, out_path: Path, detector: str = "k-NN Density (k=5)") -> None:
+    """Grouped bar chart of MVTec-AD per-category AUROC across vision backbones."""
+    if df.empty:
+        return
+    sub = df[df["detector"] == detector]
+    if sub.empty:
+        sub = df
+    pivot = sub.pivot(index="category", columns="backbone", values="auroc")
+    ax = pivot.plot(kind="bar", figsize=(10, 4.8), width=0.72, color=PALETTE[: len(pivot.columns)])
+    ax.set_title(f"MVTec-AD Industrial One-Class AUROC by Category ({detector})", fontsize=12, weight="bold")
+    ax.set_ylabel("Image-Level AUROC")
+    ax.set_xlabel("MVTec-AD Category")
+    ax.set_ylim(0.45, 1.08)
+    ax.axhline(0.5, color="#94a3b8", linestyle=":", linewidth=1.1)
+    ax.grid(axis="y", linestyle="--", alpha=0.4)
+    ax.legend(title="Backbone", frameon=True, loc="lower right")
+    for container in ax.containers:
+        ax.bar_label(container, fmt="%.2f", fontsize=8, padding=2)
+    plt.xticks(rotation=0)
+    plt.tight_layout()
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    plt.savefig(out_path, dpi=160)
     plt.close()
 
 

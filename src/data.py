@@ -165,6 +165,234 @@ def load_imagenette(
     )
 
 
+def load_fgvc_aircraft(
+    data_dir: Path,
+    annotation_level: str = "variant",
+    max_train_per_class: Optional[int] = None,
+    max_val_per_class: Optional[int] = None,
+    seed: int = 42,
+    download: bool = True,
+) -> DatasetBundle:
+    """Load FGVC-Aircraft (fine-grained recognition: 100 variants / 70 families / 30 manufacturers).
+
+    Uses the official 'trainval' (6,667 images) and 'test' (3,333 images) splits
+    with optional deterministic stratified subsampling.
+    """
+    from torchvision.datasets import FGVCAircraft
+
+    root = Path(data_dir) / "fgvc_aircraft"
+    root.mkdir(parents=True, exist_ok=True)
+    extracted = root / "fgvc-aircraft-2013b"
+    need_download = download and not extracted.exists()
+
+    train_ds = FGVCAircraft(
+        root=str(root),
+        split="trainval",
+        annotation_level=annotation_level,
+        download=need_download,
+    )
+    val_ds = FGVCAircraft(
+        root=str(root),
+        split="test",
+        annotation_level=annotation_level,
+        download=False,
+    )
+
+    class_names = list(train_ds.classes)
+    train_records = [
+        ImageRecord(path=str(path), label=int(label), class_name=class_names[int(label)])
+        for path, label in zip(train_ds._image_files, train_ds._labels)
+    ]
+    val_records = [
+        ImageRecord(path=str(path), label=int(label), class_name=class_names[int(label)])
+        for path, label in zip(val_ds._image_files, val_ds._labels)
+    ]
+
+    train_records = _stratified_subsample(train_records, max_train_per_class, seed=seed)
+    val_records = _stratified_subsample(val_records, max_val_per_class, seed=seed + 1)
+
+    return DatasetBundle(
+        name=f"fgvc_aircraft_{annotation_level}",
+        task_type="multiclass",
+        class_names=class_names,
+        train=train_records,
+        val=val_records,
+    )
+
+
+def load_dtd(
+    data_dir: Path,
+    partition: int = 1,
+    max_train_per_class: Optional[int] = None,
+    max_val_per_class: Optional[int] = None,
+    seed: int = 42,
+    download: bool = True,
+) -> DatasetBundle:
+    """Load Describable Textures Dataset (DTD, 47 texture classes).
+
+    Combines official train + val splits (80 images/class = 3,760 train) and
+    evaluates on the official test split (40 images/class = 1,880 test).
+    """
+    from torchvision.datasets import DTD
+
+    root = Path(data_dir) / "dtd"
+    root.mkdir(parents=True, exist_ok=True)
+    extracted = root / "dtd" / "dtd"
+    need_download = download and not extracted.exists()
+
+    tr_ds = DTD(root=str(root), split="train", partition=partition, download=need_download)
+    va_ds = DTD(root=str(root), split="val", partition=partition, download=False)
+    te_ds = DTD(root=str(root), split="test", partition=partition, download=False)
+
+    class_names = list(tr_ds.classes)
+    train_records = [
+        ImageRecord(path=str(path), label=int(label), class_name=class_names[int(label)])
+        for ds in (tr_ds, va_ds)
+        for path, label in zip(ds._image_files, ds._labels)
+    ]
+    val_records = [
+        ImageRecord(path=str(path), label=int(label), class_name=class_names[int(label)])
+        for path, label in zip(te_ds._image_files, te_ds._labels)
+    ]
+
+    train_records = _stratified_subsample(train_records, max_train_per_class, seed=seed)
+    val_records = _stratified_subsample(val_records, max_val_per_class, seed=seed + 1)
+
+    return DatasetBundle(
+        name=f"dtd_p{partition}",
+        task_type="multiclass",
+        class_names=class_names,
+        train=train_records,
+        val=val_records,
+    )
+
+
+def ensure_mvtec_categories(
+    mvtec_root: Path,
+    categories: Sequence[str],
+) -> Path:
+    """Ensure requested MVTec-AD categories exist under mvtec_root, downloading if needed.
+
+    Checks local disk first. If any requested category is missing, attempts public
+    Hugging Face mirrors cleanly (streaming/extracting only requested categories
+    when reading from an archive).
+    """
+    mvtec_root = Path(mvtec_root)
+    mvtec_root.mkdir(parents=True, exist_ok=True)
+
+    missing = [
+        c for c in categories
+        if not ((mvtec_root / c / "train" / "good").exists() and (mvtec_root / c / "test").exists())
+    ]
+    if not missing:
+        return mvtec_root
+
+    errors: List[str] = []
+
+    # Strategy 1: Public HF dataset mirrors with individual category tar.xz or monolithic archive
+    try:
+        import tarfile
+        from huggingface_hub import HfApi, hf_hub_download
+
+        api = HfApi()
+        candidate_repos = [
+            "micguida1/mvtech_anomaly_detection",
+            "tengdazhang/mvtec-ad",
+            "anomalib/mvtec-ad",
+        ]
+        # Also discover top public HF repos mentioning mvtec if needed
+        for repo_id in candidate_repos:
+            try:
+                files = api.list_repo_files(repo_id=repo_id, repo_type="dataset")
+            except Exception as exc:
+                errors.append(f"{repo_id}: {exc}")
+                continue
+
+            # Case 1a: Individual <category>.tar.xz archives (fast, small)
+            per_cat = {c: next((f for f in files if f.endswith(f"{c}.tar.xz")), None) for c in missing}
+            if all(per_cat.values()):
+                for cat, fname in per_cat.items():
+                    print(f"[MVTec-AD] Downloading {cat} from {repo_id}/{fname} ...")
+                    archive = hf_hub_download(repo_id=repo_id, filename=fname, repo_type="dataset")
+                    with tarfile.open(archive, "r:xz") as tf:
+                        tf.extractall(path=mvtec_root)
+                return mvtec_root
+
+            # Case 1b: Single mvtec_anomaly_detection.tar.xz archive (extract only requested categories)
+            mono = next((f for f in files if f.endswith("mvtec_anomaly_detection.tar.xz")), None)
+            if mono is not None:
+                print(f"[MVTec-AD] Downloading archive from {repo_id}/{mono} ...")
+                archive = hf_hub_download(repo_id=repo_id, filename=mono, repo_type="dataset")
+                prefixes = tuple(f"{c}/" for c in missing) + tuple(f"./{c}/" for c in missing)
+                print(f"[MVTec-AD] Extracting categories {missing} ...")
+                with tarfile.open(archive, "r:xz") as tf:
+                    members = [
+                        m for m in tf.getmembers()
+                        if m.name.startswith(prefixes) and "ground_truth/" not in m.name
+                    ]
+                    tf.extractall(path=mvtec_root, members=members)
+                still_missing = [
+                    c for c in missing
+                    if not (mvtec_root / c / "train" / "good").exists()
+                ]
+                if not still_missing:
+                    return mvtec_root
+    except Exception as exc:
+        errors.append(f"hf_hub_tar: {exc}")
+
+    # Strategy 2: Hugging Face `datasets` parquet mirror (e.g. foersben/mvtec-ad or Voxel51/mvtec-ad)
+    try:
+        from datasets import load_dataset
+
+        for hf_repo in ("foersben/mvtec-ad", "Voxel51/mvtec-ad", "BrachioLab/mvtec-ad"):
+            try:
+                ds_dict = load_dataset(hf_repo)
+                print(f"[MVTec-AD] Exporting categories {missing} from HF dataset '{hf_repo}' ...")
+                wanted = set(missing)
+                counters: dict[tuple[str, str, str], int] = {}
+                for split_name, ds in ds_dict.items():
+                    cols = set(ds.column_names)
+                    cat_col = next((c for c in ("category", "object", "class", "subset") if c in cols), None)
+                    img_col = next((c for c in ("image", "img") if c in cols), None)
+                    def_col = next((c for c in ("defect", "defect_type", "label", "anomaly_type") if c in cols), None)
+                    if not (cat_col and img_col):
+                        continue
+                    is_train_split = "train" in split_name.lower()
+                    for row in ds:
+                        cat = str(row[cat_col]).strip().lower()
+                        if cat not in wanted:
+                            continue
+                        raw_def = row[def_col] if def_col else "good"
+                        if isinstance(raw_def, int):
+                            defect_name = "good" if raw_def == 0 else f"defect_{raw_def}"
+                        else:
+                            defect_name = str(raw_def).strip().lower() or "good"
+                        sub_split = "train" if (is_train_split and defect_name == "good") else "test"
+                        out_dir = mvtec_root / cat / sub_split / defect_name
+                        out_dir.mkdir(parents=True, exist_ok=True)
+                        key = (cat, sub_split, defect_name)
+                        idx = counters.get(key, 0)
+                        counters[key] = idx + 1
+                        img = row[img_col]
+                        if isinstance(img, Image.Image):
+                            img.convert("RGB").save(out_dir / f"{idx:04d}.png")
+                still_missing = [
+                    c for c in missing
+                    if not ((mvtec_root / c / "train" / "good").exists() and (mvtec_root / c / "test").exists())
+                ]
+                if not still_missing:
+                    return mvtec_root
+            except Exception as exc:
+                errors.append(f"{hf_repo}: {exc}")
+    except Exception as exc:
+        errors.append(f"hf_datasets: {exc}")
+
+    raise RuntimeError(
+        f"Could not automatically download MVTec-AD categories {missing} into '{mvtec_root}'. "
+        f"Tried sources with errors: {errors}"
+    )
+
+
 def load_mvtec_ad(
     mvtec_root: Path,
     category: str = "bottle",

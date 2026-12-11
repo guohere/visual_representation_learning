@@ -42,7 +42,15 @@ from src.config import (
     DEFAULT_DATA_DIR,
     DEFAULT_OUTPUT_DIR,
 )
-from src.data import DatasetBundle, load_imagenette, load_mvtec_ad, load_synthetic
+from src.data import (
+    DatasetBundle,
+    ensure_mvtec_categories,
+    load_dtd,
+    load_fgvc_aircraft,
+    load_imagenette,
+    load_mvtec_ad,
+    load_synthetic,
+)
 from src.embeddings import extract_or_load_embeddings, load_backbone, resolve_device
 from src.experiments.one_class import OneClassMetric, evaluate_one_class_benchmark
 from src.experiments.probing import (
@@ -70,9 +78,20 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--dataset",
-        choices=["imagenette", "mvtec", "synthetic"],
+        choices=["imagenette", "aircraft", "dtd", "mvtec", "synthetic"],
         default="imagenette",
         help="Dataset to evaluate (default: imagenette).",
+    )
+    parser.add_argument(
+        "--aircraft-level",
+        choices=["variant", "family", "manufacturer"],
+        default="variant",
+        help="FGVC-Aircraft granularity (100 variants / 70 families / 30 manufacturers).",
+    )
+    parser.add_argument(
+        "--auto-download-mvtec",
+        action="store_true",
+        help="Automatically download MVTec-AD category from Hugging Face if missing.",
     )
     parser.add_argument(
         "--data-dir",
@@ -215,7 +234,24 @@ def load_dataset_bundle(args: argparse.Namespace) -> DatasetBundle:
             max_val_per_class=max_va,
             seed=args.seed,
         )
+    if args.dataset == "aircraft":
+        return load_fgvc_aircraft(
+            data_dir=args.data_dir,
+            annotation_level=args.aircraft_level,
+            max_train_per_class=max_tr,
+            max_val_per_class=max_va,
+            seed=args.seed,
+        )
+    if args.dataset == "dtd":
+        return load_dtd(
+            data_dir=args.data_dir,
+            max_train_per_class=max_tr,
+            max_val_per_class=max_va,
+            seed=args.seed,
+        )
     if args.dataset == "mvtec":
+        if args.auto_download_mvtec:
+            ensure_mvtec_categories(args.mvtec_root, [args.mvtec_category])
         return load_mvtec_ad(
             mvtec_root=args.mvtec_root,
             category=args.mvtec_category,
