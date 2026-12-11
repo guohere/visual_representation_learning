@@ -33,6 +33,8 @@ All experiments below were run on Google Colab GPUs (`Tesla T4` for Imagenette; 
 
 ### 1. Coarse Natural Objects — Imagenette (10 classes, 2000 train / 1000 val)
 
+![Imagenette Anisotropy Paradox](assets/figures/imagenette_anisotropy_paradox.png)
+
 | Backbone | k-NN (`0` params) | Linear Probe | Fine-Tune (`last_block`, 3 ep) | Blur Retention (Linear) | Blur Drift | Blur False-Alarm Rate (`z`-shift) | Noise Retention (Linear) | Noise False-Alarm Rate (`z`-shift) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | **ConvNeXt-Tiny** | `99.6%` | **`99.7%`** | `98.9%` *(overfit)* | `85.9%` | `0.555` | `55%` (`+2.13σ`) | `98.3%` | **`18%`** (`+1.01σ`) |
@@ -45,6 +47,8 @@ All experiments below were run on Google Colab GPUs (`Tesla T4` for Imagenette; 
 
 ### 2. Fine-Grained Recognition — FGVC-Aircraft (100 Variants, 3000 train / 1500 test)
 
+![FGVC-Aircraft Benchmark](assets/figures/aircraft_benchmark.png)
+
 | Backbone | k-NN (`0.07s`) | Linear Probe (`~11s`) | Fine-Tune `last_block` (`5 ep`, `~219s`) | Blur Acc (Ret.) | Noise Acc (Ret.) | Low-Light Acc (Ret.) | Crop Acc (Ret.) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | **ConvNeXt-Tiny** | `34.2%` | `53.3%` | `57.3%` *(+4.0)* | `41.5%` (`77.9%`) | `38.5%` (`72.3%`) | `50.3%` (`94.3%`) | `40.9%` (`76.6%`) |
@@ -55,6 +59,8 @@ All experiments below were run on Google Colab GPUs (`Tesla T4` for Imagenette; 
 
 ### 3. Surface Texture Bias — DTD (47 Describable Textures, 3760 train / 1880 test)
 
+![DTD Benchmark](assets/figures/dtd_benchmark.png)
+
 | Backbone | k-NN (`0.1s`) | Linear Probe (`~11s`) | Fine-Tune `last_block` (`5 ep`, `~124s`) | Blur Acc (Ret.) | Noise Acc (Ret.) | Low-Light Acc (Ret.) | Crop Acc (Ret.) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | **ConvNeXt-Tiny** | `75.3%` | `78.5%` | `80.7%` | `65.9%` (`83.9%`) | `72.7%` (`92.7%`) | `74.7%` (`95.3%`) | `76.3%` (`97.3%`) |
@@ -64,6 +70,8 @@ All experiments below were run on Google Colab GPUs (`Tesla T4` for Imagenette; 
 ---
 
 ### 4. Real Industrial Near-OOD — MVTec-AD (5 Categories, Normal-Only Fit)
+
+![MVTec-AD Industrial One-Class Benchmark](assets/figures/mvtec_benchmark.png)
 
 #### Mean Across 5 Categories by Detector
 | Backbone | Mahalanobis (Ledoit-Wolf) AUROC / FPR@95 | k-NN Density (`k=5`) AUROC / FPR@95 | One-Class SVM (RBF) AUROC / FPR@95 |
@@ -142,6 +150,7 @@ visual_representation_learning/
 ├── requirements.txt                # PyTorch, timm, scikit-learn, UMAP, Gradio, Plotly, HF
 ├── colab_runner.ipynb              # Colab GPU notebook (Imagenette + UMAP + Gradio Explorer)
 ├── colab_hard_benchmarks.ipynb     # Colab GPU notebook (FGVC-Aircraft + DTD + MVTec-AD)
+├── assets/figures/                 # Publication-quality benchmark plots embedded in README
 ├── src/
 │   ├── config.py                   # Backbone registry (ConvNeXt, DINOv2, SigLIP 2 @ 224x224)
 │   ├── data.py                     # Imagenette, FGVC-Aircraft, DTD, MVTec-AD (+HF auto-dl), synthetic
@@ -155,6 +164,7 @@ visual_representation_learning/
 ├── scripts/
 │   ├── run_lab.py                  # Single-dataset CLI runner + Explorer state exporter
 │   ├── run_hard_benchmarks.py      # Multi-benchmark suite (Aircraft + DTD + MVTec-AD)
+│   ├── generate_readme_figures.py  # Reproduces all README benchmark charts in assets/figures/
 │   └── launch_explorer.py          # Interactive Gradio Embedding Explorer
 └── tests/
     └── test_pipeline.py            # Offline end-to-end verification tests
